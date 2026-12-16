@@ -1,0 +1,145 @@
+openapi: 3.0.3
+info:
+  title: Weather API
+  version: 1.0.0
+  description: |
+    Returns the current weather for a city. The service calls
+    [WeatherAPI.com](https://www.weatherapi.com/) and returns a small, stable JSON object.
+
+    **Errors** always have the shape `{ "error": "<message>" }`.
+
+    **Authentication:** the `ApiKeyAuth` scheme below documents the planned
+    `X-API-Key` header. It is **not enforced yet**, so requests without it succeed.
+  license:
+    name: MIT
+    url: https://opensource.org/licenses/MIT
+
+servers:
+  - url: http://localhost:3000
+    description: Local development server (`node app.js`)
+
+tags:
+  - name: Weather
+    description: Current weather lookups
+
+# `{}` makes authentication optional until the API key check is implemented.
+security:
+  - {}
+  - ApiKeyAuth: []
+
+paths:
+  /weather/{city}:
+    get:
+      tags: [Weather]
+      operationId: getWeatherByCity
+      summary: Get the current weather for a city
+      description: |
+        Looks up the city on WeatherAPI.com and returns its name as WeatherAPI.com
+        resolved it, the temperature in °C and a short condition text.
+        Leading and trailing spaces in the city are ignored.
+      parameters:
+        - name: city
+          in: path
+          required: true
+          description: |
+            City name, postcode or `lat,lon`. URL-encode spaces and special
+            characters (e.g. `New%20York`). Allowed: 1–100 letters, digits,
+            spaces and `. , ' -`.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 100
+            pattern: "^[\\p{L}\\p{N} .,'-]{1,100}$"
+          examples:
+            simple:
+              summary: City name
+              value: London
+            withSpace:
+              summary: City name with a space
+              value: New York
+            coordinates:
+              summary: Latitude,longitude
+              value: "48.85,2.35"
+      responses:
+        "200":
+          description: Current weather for the city.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WeatherData"
+              examples:
+                london:
+                  summary: London
+                  value: { city: London, temperature: 15.0, condition: Partly cloudy }
+                newYork:
+                  summary: New York
+                  value: { city: New York, temperature: 22.2, condition: Sunny }
+        "400":
+          description: The city parameter is invalid (empty after trimming, too long or has disallowed characters).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error: "Invalid city name: use 1-100 letters, digits, spaces or . , ' -"
+        "404":
+          description: WeatherAPI.com has no location matching the city.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error: "City not found: Atlantis123xyz"
+        "500":
+          description: |
+            Server or upstream failure: `WEATHER_API_KEY` missing or invalid,
+            WeatherAPI.com unreachable or timed out (5 s), or an unexpected upstream response.
+            Details are written to the server log, not returned to the client.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                upstreamFailure:
+                  summary: Upstream call failed
+                  value: { error: Failed to fetch weather data }
+                notConfigured:
+                  summary: API key not set on the server
+                  value: { error: Weather service is not configured }
+
+components:
+  securitySchemes:
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
+      description: Planned client API key. Not enforced yet.
+
+  schemas:
+    WeatherData:
+      type: object
+      required: [city, temperature, condition]
+      additionalProperties: false
+      properties:
+        city:
+          type: string
+          description: City name as resolved by WeatherAPI.com.
+          example: London
+        temperature:
+          type: number
+          format: float
+          description: Current temperature in degrees Celsius.
+          example: 15.0
+        condition:
+          type: string
+          description: Short weather description.
+          example: Partly cloudy
+
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+          description: Human-readable error message.
+          example: Failed to fetch weather data
